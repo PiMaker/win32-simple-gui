@@ -30,7 +30,7 @@ public class Window : IDisposable, ISizeProvider
     private Color _background;
     private nint _backgroundBrush;
 
-    public Window(string title, int width, int height, Font font, Icon icon = null)
+    public Window(string title, int width, int height, Font font, Icon icon = null, bool initiallyVisible = true)
     {
         EnsureClass();
         _font = font ?? throw new ArgumentNullException(nameof(font));
@@ -56,11 +56,13 @@ public class Window : IDisposable, ISizeProvider
         Attach(_rootLayout);
         ApplyIcon();
 
-        // Windows can replace a process's first ShowWindow command with STARTUPINFO.wShowWindow.
-        // Users of this library may be running under some cursed embedded setup or whatever, so
-        // avoid this issue by always explicitly showing the window twice. Idk man.
-        NativeBindings.ShowWindow(Hwnd, NativeBindings.SW_SHOWNORMAL);
-        NativeBindings.ShowWindow(Hwnd, NativeBindings.SW_SHOWNORMAL);
+        if (initiallyVisible)
+        {
+            // Windows can replace a process's first ShowWindow command with STARTUPINFO.wShowWindow.
+            // Explicitly show the window twice to handle that case.
+            NativeBindings.ShowWindow(Hwnd, NativeBindings.SW_SHOWNORMAL);
+            NativeBindings.ShowWindow(Hwnd, NativeBindings.SW_SHOWNORMAL);
+        }
         if (Application.DarkModeEnabled)
         {
             int on = 1;
@@ -194,6 +196,9 @@ public class Window : IDisposable, ISizeProvider
 
     public Action OnResize;
     public bool AutoLayoutOnResize { get; set; } = true;
+
+    // Return true to mark the message as handled.
+    public Func<uint, nint, nint, bool> OnNativeMessage { get; set; }
 
     // return true to proceed with the close
     public Func<bool> OnCloseRequest;
@@ -489,6 +494,8 @@ public class Window : IDisposable, ISizeProvider
     private static nint WndProc(nint hwnd, uint msg, nint wParam, nint lParam)
     {
         var window = FromHwnd(hwnd);
+        if (window?.OnNativeMessage?.Invoke(msg, wParam, lParam) == true) return 0;
+
         switch (msg)
         {
             case NativeBindings.WM_NCCREATE:
